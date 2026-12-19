@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>NEXORA 3D — Prototype 0.1</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;color:#fff;font-family:system-ui,Arial;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+#top{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.pill{background:#071017d9;border:1px solid #ffffff35;border-radius:12px;padding:8px 11px;font-size:12px}
+#hint{position:fixed;top:58px;left:50%;transform:translateX(-50%);background:#071017cc;padding:7px 10px;border-radius:10px;font-size:12px;text-align:center;max-width:90%;pointer-events:none}
+#controls{position:fixed;bottom:14px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:end;gap:12px}
+.pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px 48px;gap:4px}
+button{border:1px solid #ffffff55;background:#071017df;color:#fff;border-radius:13px;font-weight:700;font-size:13px;min-width:48px;min-height:44px;touch-action:none}
+.pad button{font-size:20px}.empty{visibility:hidden}
+.actions{display:grid;grid-template-columns:repeat(2,minmax(72px,1fr));gap:7px;max-width:190px}
+.actions button{padding:8px 7px}
+button:active{background:#176b72}
+#toast{position:fixed;bottom:174px;left:50%;transform:translateX(-50%);background:#071017ed;padding:8px 12px;border-radius:10px;font-size:12px;display:none}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#101820;color:white;z-index:5;text-align:center;padding:24px}
+small{color:#b7c9d0}
+</style>
+</head>
+<body>
+<div id="loading"><div><h2>NEXORA 3D</h2><p>Loading city...</p><small>Internet connection required for the 3D engine.</small></div></div>
+<div id="top"><div class="pill"><b>NEXORA</b> <span style="color:#9fd4d5">3D Prototype 0.1</span></div><div class="pill" id="stats">Male · Level 1</div></div>
+<div id="hint">Explore the first 3D city · Use the touch controls</div>
+<div id="controls">
+ <div class="pad">
+  <button class="empty"></button><button data-dir="up">▲</button><button class="empty"></button>
+  <button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button>
+  <button class="empty"></button><button class="empty"></button><button class="empty"></button>
+ </div>
+ <div class="actions">
+  <button id="switch">SWITCH<br>CHARACTER</button>
+  <button id="run">WALK / RUN</button>
+  <button id="camera">CAMERA</button>
+  <button id="reset">RESET</button>
+ </div>
+</div>
+<div id="toast"></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const loading=document.getElementById('loading');
+const toast=(s)=>{const t=document.getElementById('toast');t.textContent=s;t.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.style.display='none',1700)};
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9bc4d6);scene.fog=new THREE.Fog(0x9bc4d6,65,210);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd9efff,0x52604d,2.0));
+const sun=new THREE.DirectionalLight(0xffedcf,2.5);sun.position.set(-35,65,25);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-70;sun.shadow.camera.right=70;sun.shadow.camera.top=70;sun.shadow.camera.bottom=-70;scene.add(sun);
+const mat=(color,rough=.8,metal=0)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,260),mat(0x557b58));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+function box(x,y,z,sx,sy,sz,m){const o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+const roadMat=mat(0x303940),lineMat=mat(0xe8dba5);
+box(0,.025,0,14,.05,240,roadMat);box(0,.03,0,240,.05,14,roadMat);
+for(let n=-110;n<=110;n+=12){box(0,.06,n,.22,.025,5,lineMat);box(n,.06,0,5,.025,.22,lineMat)}
+// Sidewalks
+const walk=mat(0x999d9a);box(-9,.08,0,3,.16,240,walk);box(9,.08,0,3,.16,240,walk);box(0,.08,-9,240,.16,3,walk);box(0,.08,9,240,.16,3,walk);
+// City blocks
+const buildingMats=[0x8d9da3,0xc1b7a5,0x778e9c,0xb6a18c,0x9ba9a1].map(c=>mat(c));
+for(let x=-90;x<=90;x+=22){for(let z=-90;z<=90;z+=22){
+ if(Math.abs(x)<17||Math.abs(z)<17)continue;
+ const h=8+Math.random()*22,w=10+Math.random()*5,d=10+Math.random()*5;
+ const b=box(x,h/2,z,w,h,d,buildingMats[Math.floor(Math.random()*buildingMats.length)]);
+ // simple window strips on front facade
+ const win=mat(0x9ed0dc,.35,.15);
+ for(let yy=3;yy<h-1;yy+=3)for(let xx=-w/2+1.4;xx<w/2-1;xx+=2.5){
+  const pane=new THREE.Mesh(new THREE.BoxGeometry(1.15,1.1,.08),win);pane.position.set(x+xx,yy,z+d/2+.05);scene.add(pane);
+ }
+}}
+function makePerson(female=false){
+ const g=new THREE.Group();
+ const skin=mat(female?0xd8a17f:0xc9906c),shirt=mat(female?0xc34d82:0x246a9b),pants=mat(female?0x343d67:0x252b35),hair=mat(female?0x211712:0x30241d);
+ const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.38,.7,4,8),shirt);torso.position.y=1.35;torso.castShadow=true;g.add(torso);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.29,16,12),skin);head.position.y=2.08;head.castShadow=true;g.add(head);
+ const haircap=new THREE.Mesh(new THREE.SphereGeometry(.30,16,10,0,Math.PI*2,0,Math.PI/2),hair);haircap.position.y=2.16;g.add(haircap);
+ if(female){const backhair=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),hair);backhair.position.set(0,1.98,-.2);g.add(backhair)}
+ for(const side of [-1,1]){
+  const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.62,3,7),pants);leg.position.set(side*.19,.48,0);leg.castShadow=true;g.add(leg);
+  const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.105,.58,3,7),skin);arm.position.set(side*.48,1.38,0);arm.rotation.z=side*.12;g.add(arm);
+ }
+ const shoes=mat(0x171a20);for(const side of [-1,1]){const foot=new THREE.Mesh(new THREE.BoxGeometry(.25,.13,.4),shoes);foot.position.set(side*.19,.12,.07);g.add(foot)}
+ return g;
+}
+let female=false,fast=false,altCamera=false;
+let player=makePerson(false);scene.add(player);player.position.set(0,0,25);
+const carMat=mat(0x168ca8,.35,.35);
+function makeCar(x,z,color=0x168ca8){const group=new THREE.Group();const body=new THREE.Mesh(new THREE.BoxGeometry(3.8,1,6),mat(color,.35,.3));body.position.y=.85;body.castShadow=true;group.add(body);const cabin=new THREE.Mesh(new THREE.BoxGeometry(2.8,1.05,2.8),mat(0x9bc5d1,.25,.15));cabin.position.set(0,1.75,-.35);group.add(cabin);const black=mat(0x171a1d);for(const xx of [-1.55,1.55])for(const zz of [-1.8,1.8]){const w=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.25,16),black);w.rotation.z=Math.PI/2;w.position.set(xx,.48,zz);group.add(w)}group.position.set(x,0,z);scene.add(group);return group}
+const cars=[makeCar(6,24),makeCar(-25,-22,0xb64c3e),makeCar(30,48,0xd4a63c)];
+// Decorative trees
+const trunk=mat(0x64452e),leaf=mat(0x2f6944);
+for(let i=0;i<55;i++){const x=(Math.random()-.5)*210,z=(Math.random()-.5)*210;if(Math.abs(x)<13||Math.abs(z)<13)continue;const t=new THREE.Mesh(new THREE.CylinderGeometry(.22,.3,2,7),trunk);t.position.set(x,1,z);scene.add(t);const crown=new THREE.Mesh(new THREE.SphereGeometry(1.5,9,8),leaf);crown.position.set(x,3,z);crown.castShadow=true;scene.add(crown)}
+// NPC walkers
+const npcs=[];for(let i=0;i<18;i++){const p=makePerson(Math.random()<.5);p.position.set((Math.random()-.5)*100,0,(Math.random()-.5)*100);if(Math.abs(p.position.x)<12&&Math.abs(p.position.z)<12)p.position.x+=18;npcs.push({obj:p,angle:Math.random()*6.28,speed:.7+Math.random()*.5});scene.add(p)}
+const keys={up:false,down:false,left:false,right:false};
+document.querySelectorAll('[data-dir]').forEach(b=>{const d=b.dataset.dir;const on=e=>{e.preventDefault();keys[d]=true},off=e=>{e.preventDefault();keys[d]=false};b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('pointerleave',off)});
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(k==='w'||k==='arrowup')keys.up=true;if(k==='s'||k==='arrowdown')keys.down=true;if(k==='a'||k==='arrowleft')keys.left=true;if(k==='d'||k==='arrowright')keys.right=true});
+addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k==='w'||k==='arrowup')keys.up=false;if(k==='s'||k==='arrowdown')keys.down=false;if(k==='a'||k==='arrowleft')keys.left=false;if(k==='d'||k==='arrowright')keys.right=false});
+document.getElementById('switch').onclick=()=>{scene.remove(player);female=!female;player=makePerson(female);player.position.copy(oldPosition);scene.add(player);toast(female?'Female character selected':'Male character selected');updateStats()};
+let oldPosition=new THREE.Vector3(0,0,25);
+document.getElementById('run').onclick=()=>{fast=!fast;toast(fast?'Running speed ON':'Walking speed ON')};
+document.getElementById('camera').onclick=()=>{altCamera=!altCamera;toast(altCamera?'Camera: farther view':'Camera: close third-person')};
+document.getElementById('reset').onclick=()=>{player.position.set(0,0,25);toast('Back to city start')};
+function updateStats(){document.getElementById('stats').textContent=(female?'Female':'Male')+' · Level 1 · $500'}
+updateStats();
+let prev=performance.now();
+function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-prev)/1000,.04);prev=now;
+ let dx=(keys.right?1:0)-(keys.left?1:0),dz=(keys.down?1:0)-(keys.up?1:0);
+ if(dx||dz){const l=Math.hypot(dx,dz);dx/=l;dz/=l;const speed=fast?10:5.2;player.position.x+=dx*speed*dt;player.position.z+=dz*speed*dt;player.position.x=THREE.MathUtils.clamp(player.position.x,-115,115);player.position.z=THREE.MathUtils.clamp(player.position.z,-115,115);player.rotation.y=Math.atan2(dx,dz)}
+ oldPosition.copy(player.position);
+ for(const n of npcs){n.obj.position.x+=Math.sin(n.angle)*n.speed*dt;n.obj.position.z+=Math.cos(n.angle)*n.speed*dt;if(Math.abs(n.obj.position.x)>55||Math.abs(n.obj.position.z)>55)n.angle+=Math.PI}
+ const distance=altCamera?13:9;const desired=new THREE.Vector3(player.position.x,player.position.y+distance*.68,player.position.z+distance);
+ camera.position.lerp(desired,.09);camera.lookAt(player.position.x,1.25,player.position.z);
+ renderer.render(scene,camera);
+}
+requestAnimationFrame(animate);
+loading.style.display='none';
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+})();
+</script>
+</body>
+</html>
